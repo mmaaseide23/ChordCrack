@@ -87,7 +87,7 @@ class APIService {
             
             // Update the SupabaseClient's user object with the correct username
             await MainActor.run {
-                if let currentUser = supabase.user {
+                if let currentUser = supabase.user, currentUser.id == user.id {
                     supabase.user = User(
                         id: currentUser.id,
                         email: currentUser.email,
@@ -128,7 +128,7 @@ class APIService {
         
         // Update the SupabaseClient's user object with the new username
         await MainActor.run {
-            if let currentUser = supabase.user {
+            if let currentUser = supabase.user, currentUser.id == user.id {
                 supabase.user = User(
                     id: currentUser.id,
                     email: currentUser.email,
@@ -176,7 +176,7 @@ class APIService {
         
         // Update local user object
         await MainActor.run {
-            if let currentUser = supabase.user {
+            if let currentUser = supabase.user, currentUser.id == userId {
                 supabase.user = User(
                     id: currentUser.id,
                     email: currentUser.email,

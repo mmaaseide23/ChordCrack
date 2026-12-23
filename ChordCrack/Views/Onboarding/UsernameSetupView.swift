@@ -93,6 +93,8 @@ struct UsernameSetupView: View {
                                     .font(.system(size: 18))
                                     .foregroundColor(acceptedTerms ? ColorTheme.primaryGreen : ColorTheme.textTertiary)
                             }
+                            .accessibilityLabel("Accept Terms of Service")
+                            .accessibilityValue(acceptedTerms ? "Checked" : "Unchecked")
                             
                             HStack(spacing: 0) {
                                 Text("I agree to the ")
@@ -116,6 +118,8 @@ struct UsernameSetupView: View {
                                     .font(.system(size: 18))
                                     .foregroundColor(acceptedPrivacy ? ColorTheme.primaryGreen : ColorTheme.textTertiary)
                             }
+                            .accessibilityLabel("Accept Privacy Policy")
+                            .accessibilityValue(acceptedPrivacy ? "Checked" : "Unchecked")
                             
                             HStack(spacing: 0) {
                                 Text("I agree to the ")
