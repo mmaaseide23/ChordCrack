@@ -34,6 +34,16 @@ final class SupabaseClient: ObservableObject {
         guard let handler else { throw AuditFailure(message: "Unconfigured mock mutation: \(path)") }
         _ = try await handler(call)
     }
+    // Export internals are covered by verify-account-export; this social mock
+    // must still enforce the real adapter's preview/auth boundary.
+    func exportAccountRecords() async throws -> String {
+        guard !DesignDemo.isEnabled, user != nil, isAuthenticated else { throw APIError.notAuthenticated }
+        throw AuditFailure(message: "Export transport is not configured in social fixtures")
+    }
+    func deleteCurrentAccount(expectedUserID: String) async throws {
+        let call = RecordedCall(method: "POST", path: "functions/v1/delete-account", body: nil); calls.append(call)
+        throw APIError.networkError
+    }
     func signOut() async throws { user = nil; isAuthenticated = false }
 }
 struct AuditFailure: Error { let message: String }
@@ -62,3 +72,5 @@ func expectSocialError(_ expected: SocialError, _ operation: () async throws -> 
     do { try await operation(); throw AuditFailure(message: "Expected \(expected)") }
     catch let error as SocialError { try require(error == expected, "Wrong social error") }
 }
+
+enum AccountDeletionError: Error { case inProgress }

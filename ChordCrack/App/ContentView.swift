@@ -5,8 +5,11 @@ struct ContentView: View {
     @StateObject private var gameManager = GameManager()
     @StateObject private var audioManager = AudioManager()
     @StateObject private var userDataManager = UserDataManager()
+    @ObservedObject private var accountManager = AccountManagementService.shared
     @State private var showTutorial = false
     @State private var showPracticePrototype = DesignDemo.isEnabled && ProcessInfo.processInfo.arguments.contains("--practice-prototype")
+
+    @State private var showPrivacyPreview = DesignDemo.isEnabled && ProcessInfo.processInfo.arguments.contains("--privacy-preview")
 
     private let analytics = FirebaseAnalyticsManager.shared
 
@@ -21,6 +24,13 @@ struct ContentView: View {
                     .environmentObject(audioManager)
                     .environmentObject(userDataManager)
             }
+        }
+        // Discard pushed Profile and Settings screens when the session ends.
+        .id(userDataManager.isUsernameSet)
+        .alert("Account Deleted", isPresented: $accountManager.showDeletionConfirmation) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your ChordCrack account and associated account data have been deleted.")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DesignDemo.isEnabled {
@@ -55,6 +65,9 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: $showPracticePrototype) {
             FiveRoundPracticeView()
+        }
+        .sheet(isPresented: $showPrivacyPreview) {
+            PrivacySettingsView(privacySettings: .constant(.default), accountManager: .shared)
         }
         .fullScreenCover(isPresented: $showTutorial) {
             WelcomeTutorialView(showTutorial: $showTutorial)

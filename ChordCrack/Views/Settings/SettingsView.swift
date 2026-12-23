@@ -83,6 +83,20 @@ struct SettingsView: View {
                     }
                 }
 
+                settingsSection(title: "Support") {
+                    let email = ConfigManager.shared.supportEmail
+                    if let url = URL(string: "mailto:\(email)?subject=ChordCrack%20Safety%20Report") {
+                        Link("Report a player", destination: url)
+                    }
+                    Text("For help or to report a player, email \(email). For reports, include the username and what happened.")
+                        .font(.footnote)
+                        .foregroundColor(ColorTheme.textSecondary)
+                        .textSelection(.enabled)
+                    if let policy = URL(string: ConfigManager.shared.privacyPolicyURL) {
+                        Link("Privacy Policy", destination: policy)
+                    }
+                }
+
                 // MARK: - Account
                 settingsSection(title: "Account") {
                     SettingsRow(title: "Sign Out", icon: "rectangle.portrait.and.arrow.right") {
@@ -121,7 +135,7 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) { deleteAccount() }
         } message: {
-            Text("This action cannot be undone. All your data will be permanently deleted.")
+            Text("Delete your ChordCrack account and its associated account data. This cannot be undone. Previously sent diagnostics may be retained under the privacy policy.")
         }
     }
 
@@ -342,12 +356,6 @@ struct SettingsView: View {
         Task {
             do {
                 try await accountManager.deleteAccount()
-                await MainActor.run {
-                    alertTitle = "Account Deleted"
-                    alertMessage = "Your account has been successfully deleted."
-                    showingAlert = true
-                    presentationMode.wrappedValue.dismiss()
-                }
             } catch {
                 await MainActor.run {
                     alertTitle = "Error"

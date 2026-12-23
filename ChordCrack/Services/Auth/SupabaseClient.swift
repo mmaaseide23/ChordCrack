@@ -9,6 +9,7 @@ class SupabaseClient: ObservableObject {
     private lazy var client = Supabase.SupabaseClient(supabaseURL: supabaseURL, supabaseKey: supabaseKey)
     private let supabaseURL: URL
     private let supabaseKey: String
+    private let authMutationGate = AuthMutationGate()
     
     @Published var isAuthenticated = false
     @Published var user: User?
@@ -30,6 +31,8 @@ class SupabaseClient: ObservableObject {
     }
     
     private func checkSession() async {
+        guard authMutationGate.begin() else { return }
+        defer { authMutationGate.end() }
         do {
             let session = try await client.auth.session
             
@@ -111,6 +114,8 @@ class SupabaseClient: ObservableObject {
     // MARK: - Authentication Methods
     
     func signUp(email: String, password: String, username: String) async throws -> User {
+        guard authMutationGate.begin() else { throw AccountDeletionError.inProgress }
+        defer { authMutationGate.end() }
         guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
         let metadata: [String: AnyJSON] = ["username": .string(username)]
         
@@ -152,6 +157,8 @@ class SupabaseClient: ObservableObject {
     }
     
     func signIn(email: String, password: String) async throws -> User {
+        guard authMutationGate.begin() else { throw AccountDeletionError.inProgress }
+        defer { authMutationGate.end() }
         guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
         do {
             let response = try await client.auth.signIn(
@@ -200,13 +207,16 @@ class SupabaseClient: ObservableObject {
     
     @MainActor
     func signInWithApple() async throws -> User {
+        guard authMutationGate.begin() else { throw AccountDeletionError.inProgress }
+        defer { authMutationGate.end() }
         guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
         debugLog("🍎 SupabaseClient.signInWithApple: Starting...")
         
         return try await withCheckedThrowingContinuation { continuation in
             let provider = ASAuthorizationAppleIDProvider()
             let request = provider.createRequest()
-            request.requestedScopes = [.fullName, .email]
+            // The app uses a chosen username, not Apple full-name data.
+            request.requestedScopes = [.email]
             
             let authorizationController = ASAuthorizationController(authorizationRequests: [request])
             let delegate = SupabaseAppleSignInDelegate(client: client) { result in
@@ -223,6 +233,8 @@ class SupabaseClient: ObservableObject {
     }
     
     func signOut() async throws {
+        guard authMutationGate.begin() else { throw AccountDeletionError.inProgress }
+        defer { authMutationGate.end() }
         guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
         try await client.auth.signOut()
         
@@ -232,6 +244,101 @@ class SupabaseClient: ObservableObject {
         }
     }
     
+    /// No client-side row deletion: only a fully verified server receipt is success.
+    @MainActor
+    func deleteCurrentAccount(expectedUserID: String) async throws {
+        guard authMutationGate.begin() else { throw AccountDeletionError.inProgress }
+        defer { authMutationGate.end() }
+        guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
+        let session = try await client.auth.session
+        guard session.user.id.uuidString.caseInsensitiveCompare(expectedUserID) == .orderedSame,
+              user?.id.caseInsensitiveCompare(expectedUserID) == .orderedSame else {
+            throw AccountDeletionError.accountChanged
+        }
+        let isApple = session.user.identities?.contains { $0.provider == "apple" } == true
+        var body: [String: String] = ["confirmation": "DELETE"]
+        if isApple {
+            let authorization = AppleDeletionAuthorization()
+            body["apple_authorization_code"] = try await authorization.authorize()
+        }
+        try Task.checkCancellation()
+        let current = try await client.auth.session
+        guard current.user.id == session.user.id,
+              user?.id.caseInsensitiveCompare(expectedUserID) == .orderedSame else {
+            throw AccountDeletionError.accountChanged
+        }
+        var request = URLRequest(url: supabaseURL.appendingPathComponent("functions/v1/delete-account"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(current.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(supabaseKey, forHTTPHeaderField: "apikey")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let data: Data
+        let response: URLResponse
+        try Task.checkCancellation()
+        do { (data, response) = try await AccountDeletionTransport.send(request) }
+        catch { throw AccountDeletionError.unconfirmed }
+        guard let http = response as? HTTPURLResponse else { throw AccountDeletionError.unconfirmed }
+        guard http.statusCode == 200 else {
+            let code = (try? JSONDecoder().decode(AccountDeletionServerError.self, from: data))?.error
+            throw AccountDeletionError.server(code ?? "deletion_unavailable")
+        }
+        guard let receipt = try? JSONDecoder().decode(AccountDeletionReceipt.self, from: data),
+              receipt.confirms(userID: expectedUserID, requiresAppleRevocation: isApple) else {
+            throw AccountDeletionError.unconfirmed
+        }
+        // Never clear a different account that signed in while the request ran.
+        guard user?.id.caseInsensitiveCompare(expectedUserID) == .orderedSame else {
+            throw AccountDeletionError.accountChanged
+        }
+        FirebaseAnalyticsManager.shared.setAnalyticsEnabled(false)
+        FirebaseAnalyticsManager.shared.resetAnalyticsData()
+        // Supabase removes the local session before its logout request. A deleted
+        // remote identity can legitimately make that logout return 401/404.
+        try? await client.auth.signOut(scope: .local)
+        self.isAuthenticated = false
+        self.user = nil
+        if let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        // Keep collection off after clearing preferences instead of restoring its default.
+        UserDefaults.standard.set(false, forKey: "firebase_analytics_enabled")
+    }
+
+    /// Freeze account mutations and bearer across all pages. A refreshed/expired
+    /// token cannot silently turn this export into another user's response.
+    @MainActor
+    func exportAccountRecords() async throws -> String {
+        guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
+        guard authMutationGate.begin() else { throw AccountDeletionError.inProgress }
+        defer { authMutationGate.end() }
+        let session = try await client.auth.session
+        guard let snapshot = user, UUID(uuidString: snapshot.id) == session.user.id else {
+            throw AccountDeletionError.accountChanged
+        }
+        let identity = AccountExportIdentity(id: session.user.id, email: snapshot.email, username: snapshot.userMetadata.username)
+        let text = try await AccountDataExporter.make(identity: identity) { path, offset, limit in
+            try Task.checkCancellation()
+            guard UUID(uuidString: self.user?.id ?? "") == identity.id else { throw AccountDeletionError.accountChanged }
+            guard let url = URL(string: self.supabaseURL.appendingPathComponent("rest/v1").absoluteString + "/" + path) else { throw AccountExportError.incomplete }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 30
+            request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+            request.setValue(self.supabaseKey, forHTTPHeaderField: "apikey")
+            request.setValue("count=exact", forHTTPHeaderField: "Prefer")
+            request.setValue("items", forHTTPHeaderField: "Range-Unit")
+            request.setValue("\(offset)-\(offset + limit - 1)", forHTTPHeaderField: "Range")
+            return try await AccountExportTransport.accountBound(request, owner: identity.id,
+                current: { UUID(uuidString: self.user?.id ?? "") })
+        }
+        let finalSession = try await client.auth.session
+        guard finalSession.user.id == identity.id, UUID(uuidString: user?.id ?? "") == identity.id else {
+            throw AccountDeletionError.accountChanged
+        }
+        return text
+    }
+
     // MARK: - Database Methods (unchanged)
     
     func performRequest<T: Decodable>(

@@ -7,67 +7,24 @@ class AccountManagementService: ObservableObject {
     private let supabase = SupabaseClient.shared
     
     @Published var isLoading = false
+    @Published var showDeletionConfirmation = false
     @Published var errorMessage = ""
     
     private init() {}
     
-    /// Export all user data (GDPR compliance)
+    /// Export explicitly scoped account records; never claim provider-wide erasure or portability.
     func exportUserData() async throws -> String {
-        guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
-        guard let userId = supabase.user?.id else {
-            throw APIError.notAuthenticated
-        }
-        
+        guard !isLoading else { throw AccountDeletionError.inProgress }
         isLoading = true
         errorMessage = ""
-        
         defer { isLoading = false }
-        
-        do {
-            // Fetch user stats
-            let userStats = try await supabase.performRequest(
-                method: "GET",
-                path: "user_stats?id=eq.\(userId)",
-                responseType: [UserStatsDBResponse].self
-            )
-            
-            // Fetch game sessions
-            let gameSessions = try await supabase.performRequest(
-                method: "GET",
-                path: "game_sessions?user_id=eq.\(userId)&order=created_at.desc",
-                responseType: [GameSessionDBResponse].self
-            )
-            
-            // Fetch achievements
-            let achievements = try await supabase.performRequest(
-                method: "GET",
-                path: "user_achievements?user_id=eq.\(userId)",
-                responseType: [UserAchievementDBResponse].self
-            )
-            
-            // Create comprehensive export data
-            let exportData: [String: Any] = [
-                "export_date": ISO8601DateFormatter().string(from: Date()),
-                "user_id": userId,
-                "username": supabase.user?.userMetadata.username ?? "Unknown",
-                "email": supabase.user?.email ?? "Unknown",
-                "user_statistics": userStats.first?.toExportDictionary() ?? [:],
-                "game_sessions": gameSessions.map { $0.toExportDictionary() },
-                "achievements": achievements.map { $0.toExportDictionary() },
-                "total_game_sessions": gameSessions.count,
-                "account_created": "Unknown", // This would need to be tracked separately
-                "data_export_version": "1.0"
-            ]
-            
-            let jsonData = try JSONSerialization.data(withJSONObject: exportData, options: .prettyPrinted)
-            return String(data: jsonData, encoding: .utf8) ?? "{}"
-            
-        } catch {
-            errorMessage = "Failed to export user data: \(error.localizedDescription)"
+        do { return try await supabase.exportAccountRecords() }
+        catch {
+            errorMessage = "The account export was not completed. Please try again."
             throw error
         }
     }
-    
+
     /// Update user's privacy preferences
     func updatePrivacySettings(_ settings: PrivacySettings) async throws {
         guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
@@ -209,69 +166,24 @@ class AccountManagementService: ObservableObject {
         return settings
     }
     
-    /// Delete all user account data
+    /// The server must confirm both identity and data removal before local cleanup.
     func deleteAccount() async throws {
-        guard !DesignDemo.isEnabled else { throw APIError.notAuthenticated }
-        guard let userId = supabase.user?.id else {
+        guard !DesignDemo.isEnabled, let userId = supabase.user?.id else {
             throw APIError.notAuthenticated
         }
-        
+        guard !isLoading else { throw AccountDeletionError.inProgress }
         isLoading = true
         errorMessage = ""
-        
         defer { isLoading = false }
-        
         do {
-            // Delete all user data from Supabase in order (respecting foreign key constraints)
-            
-            // 1. Delete user achievements
-            try await supabase.performVoidRequest(
-                method: "DELETE",
-                path: "user_achievements?user_id=eq.\(userId)",
-                body: [:]
-            )
-            
-            // 2. Delete game sessions
-            try await supabase.performVoidRequest(
-                method: "DELETE",
-                path: "game_sessions?user_id=eq.\(userId)",
-                body: [:]
-            )
-            
-            // 3. Delete privacy settings
-            try await supabase.performVoidRequest(
-                method: "DELETE",
-                path: "user_privacy_settings?user_id=eq.\(userId)",
-                body: [:]
-            )
-            
-            // 4. Delete user stats
-            try await supabase.performVoidRequest(
-                method: "DELETE",
-                path: "user_stats?id=eq.\(userId)",
-                body: [:]
-            )
-            
-            // 5. Delete the user account from Supabase Auth
-            // Note: This requires admin privileges, typically handled by a server-side function
-            // For now, we'll sign out the user and clear local data
-            
-            // Clear all local data
-            let domain = Bundle.main.bundleIdentifier!
-            UserDefaults.standard.removePersistentDomain(forName: domain)
-            UserDefaults.standard.synchronize()
-            
-            // Sign out the user
-            try await supabase.signOut()
-            
-            debugLog("Account deletion completed - user signed out and local data cleared")
-            
+            try await supabase.deleteCurrentAccount(expectedUserID: userId)
+            showDeletionConfirmation = true
         } catch {
-            errorMessage = "Failed to delete account: \(error.localizedDescription)"
+            errorMessage = error.localizedDescription
             throw error
         }
     }
-    
+
 }
 
 // MARK: - Supporting Models

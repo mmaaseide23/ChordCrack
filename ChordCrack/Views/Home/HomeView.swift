@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var showingStats = false
     @State private var showingFiveRoundPractice = false
     @State private var showingDailyRiff = false
+    @State private var showingPlayByEar = false
     private let analytics = FirebaseAnalyticsManager.shared
 
     var body: some View {
@@ -17,6 +18,7 @@ struct HomeView: View {
             VStack(spacing: 28) {
                 headerSection
                 dailyRiffCard
+                playByEarCard
                 quickStatsCard
                 otherModesSection
                 practiceModesSection
@@ -43,6 +45,16 @@ struct HomeView: View {
         }
     }
 
+    private var playByEarCard: some View {
+        Button { showingPlayByEar = true } label: {
+            secondaryModeRow(title: "Play by ear", subtitle: "Get off tabs. Stay in the jam.",
+                symbol: "ear", color: ColorTheme.blues)
+                .background(ColorTheme.cardBackground, in: RoundedRectangle(cornerRadius: 18))
+        }.buttonStyle(StudioPressStyle()).padding(.horizontal, 24)
+            .accessibilityIdentifier("home.play-by-ear")
+            .fullScreenCover(isPresented: $showingPlayByEar) { PlayByEarHubView() }
+    }
+
     private var dailyRiffCard: some View {
         Button { showingDailyRiff = true } label: {
             VStack(alignment: .leading, spacing: 16) {
@@ -51,7 +63,7 @@ struct HomeView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Daily Riff").font(.largeTitle.bold())
-                        Text("Three puzzles. Same sounds for everyone.")
+                        Text("Five puzzles. One fresh riff every day.")
                             .font(.headline).fixedSize(horizontal: false, vertical: true)
                     }
                     if !dynamicTypeSize.isAccessibilitySize {
@@ -69,7 +81,7 @@ struct HomeView: View {
             .padding(24).background(ColorTheme.primaryGreen, in: RoundedRectangle(cornerRadius: 24))
         }.buttonStyle(StudioPressStyle()).padding(.horizontal, 24)
             .accessibilityIdentifier("home.daily-riff")
-            .accessibilityHint("Three daily listening puzzles with a spoiler-free result to share")
+            .accessibilityHint("Five daily listening puzzles with a spoiler-free result to share")
     }
 
     private var headerSection: some View {

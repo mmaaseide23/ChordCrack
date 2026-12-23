@@ -283,6 +283,14 @@ struct SocialAudit {
             let success = await manager.sendFriendRequest(to:"FixtureB")
             try require(!success && manager.errorMessage.isEmpty, "Late action updated new account state")
         }
+        await run("unconfirmed_account_deletion_keeps_local_session_and_no_row_deletes") {
+            UserDefaults.standard.set(Data([1]), forKey: "keep")
+            do { try await AccountManagementService.shared.deleteAccount(); throw AuditFailure(message: "Unconfirmed deletion reported success") }
+            catch APIError.networkError {}
+            try require(backend.user?.id == auditA && backend.isAuthenticated, "Unconfirmed deletion signed out user")
+            try require(UserDefaults.standard.data(forKey: "keep") != nil, "Unconfirmed deletion cleared local data")
+            try require(backend.calls.count == 1 && backend.calls[0].method == "POST" && backend.calls[0].path == "functions/v1/delete-account", "Client attempted partial table deletion")
+        }
         let output: [String: Any] = ["scope":"Actual unchanged SocialAPIService, SocialManager, AccountManagementService and models compiled against in-memory transport and preferences; not real sign-in/RLS/UI validation", "network_requests":0,"real_records_read_or_written":0,"audio":false,"passed":results.filter { $0["status"] == "passed" }.count,"failed":results.filter { $0["status"] == "failed" }.count,"tests":results]
         let data = try! JSONSerialization.data(withJSONObject:output, options:[.prettyPrinted,.sortedKeys])
         print(String(decoding:data,as:UTF8.self))
