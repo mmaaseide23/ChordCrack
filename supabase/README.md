@@ -81,3 +81,15 @@ For another deployment, review current schema drift, apply the additive migratio
 after the privacy migration, and verify RLS/RPC before app release. Do not rerun
 the migration where its objects already exist. Reference:
 [PostgREST RPC and schema cache](https://docs.postgrest.org/en/v12/references/api/functions.html).
+
+## Preference visibility
+
+The private preferences migration runs after account deletion. It moves the
+settings table into the restricted schema without copying rows. Installed clients
+continue to read and write through the public user_privacy_settings view.
+Other authenticated players see only the ID and three social switches. Consent,
+marketing choices and modification times are visible only to their owner.
+Keep the private schema out of the Data API and deny client roles schema usage.
+
+Run `python3 backend-account-deletion-tests/database.py` against the disposable
+local PostgreSQL fixture to exercise masking, owner writes and account cleanup.

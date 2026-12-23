@@ -4,7 +4,7 @@ SELECT current_database(), n.nspname AS schema_name, c.relname AS table_name,
        p.conname, pg_get_constraintdef(p.oid) AS primary_key
 FROM pg_constraint p JOIN pg_class c ON c.oid=p.conrelid
 JOIN pg_namespace n ON n.oid=c.relnamespace
-WHERE p.contype='p' AND n.nspname='public'
+WHERE p.contype='p' AND (n.nspname='public' OR (n.nspname='chordcrack_private' AND c.relname='user_privacy_settings'))
   AND c.relname IN ('user_stats','game_sessions','user_achievements',
                    'user_privacy_settings','profile_avatars','friends')
 ORDER BY c.relname;

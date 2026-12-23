@@ -20,6 +20,18 @@ try:
  run([PG/'initdb','-D',data,'-U','postgres','--auth-local=trust','--auth-host=reject','--no-locale'])
  run([PG/'pg_ctl','-D',data,'-l',w/'log','-o',f"-h '' -k '{sock}' -p 59437",'-w','start']);started=True
  run(args+['-f',H/'fixture.sql']);run(args+['-f',H.parent/'supabase/migrations/20261112010000_account_deletion.sql'])
+ sql((H.parent/'supabase/migrations/20261223180700_private_preferences.sql').read_text())
+ owner=app+f"SET request.jwt.claim.sub='{V}';"
+ sql(owner+f"INSERT INTO user_privacy_settings VALUES ('{V}',true,false,true,true,false,now());")
+ sql(owner+f"UPDATE user_privacy_settings SET marketing_emails=true WHERE user_id='{V}';")
+ assert sql(owner+f"SELECT marketing_emails AND data_processing_consent AND updated_at IS NOT NULL FROM user_privacy_settings WHERE user_id='{V}';").endswith('t');n+=1
+ assert sql(owner+f"SELECT share_stats AND marketing_emails IS NULL AND data_processing_consent IS NULL AND updated_at IS NULL FROM user_privacy_settings WHERE user_id='{U}';").endswith('t');n+=1
+ fails(owner+"SELECT * FROM chordcrack_private.user_privacy_settings;")
+ fails(owner+f"UPDATE user_privacy_settings SET marketing_emails=true WHERE user_id='{U}';")
+ fails(owner+f"UPDATE user_privacy_settings SET user_id='{U}' WHERE user_id='{V}';")
+ fails("SET ROLE anon;SELECT * FROM user_privacy_settings;");n+=4
+ sql(owner+f"DELETE FROM user_privacy_settings WHERE user_id='{V}';")
+ assert sql("SELECT count(*) FROM user_privacy_settings;")=='1';n+=1
  for role in ['anon','authenticated']:
   fails(f"SET ROLE {role};SELECT public.cc_deletion_begin('{U}','{L}',null);");n+=1
   fails(f"SET ROLE {role};SELECT * FROM chordcrack_private.account_deletions;");n+=1
