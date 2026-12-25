@@ -274,7 +274,7 @@ struct ProfileView: View {
                 deleteAccount()
             }
         } message: {
-            Text("This action cannot be undone. All your data will be permanently deleted.")
+            Text("Delete your ChordCrack account and its associated account data. This cannot be undone. Previously sent diagnostics may be retained under the privacy policy.")
         }
     }
     
@@ -335,12 +335,6 @@ struct ProfileView: View {
         Task {
             do {
                 try await accountManager.deleteAccount()
-                await MainActor.run {
-                    alertTitle = "Account Deleted"
-                    alertMessage = "Your account has been successfully deleted."
-                    showingAlert = true
-                    presentationMode.wrappedValue.dismiss()
-                }
             } catch {
                 await MainActor.run {
                     alertTitle = "Error"
@@ -676,12 +670,11 @@ struct PrivacySettingsView: View {
                     Toggle("Allow Friend Requests", isOn: $localSettings.allowFriendRequests)
                 }
                 
-                Section(header: Text("Consent")) {
-                    Toggle("Data Processing Consent", isOn: $localSettings.dataProcessingConsent)
+                Section(header: Text("Email Preferences")) {
                     Toggle("Marketing Emails", isOn: $localSettings.marketingEmails)
                 }
                 
-                Section(footer: Text("Your privacy settings control how your data is shared with other players.")) {
+                Section(footer: Text("The sharing switches above control statistics, leaderboard visibility and friend requests. Usage analytics and crash reports are controlled separately in Settings under Analytics & Diagnostics.")) {
                     Button("Save Settings") {
                         saveSettings()
                     }
@@ -755,6 +748,9 @@ struct PrivacySettingsView: View {
 struct DataExportView: View {
     @Binding var exportedData: String
     @ObservedObject var accountManager: AccountManagementService
+    @ObservedObject private var auth = SupabaseClient.shared
+    @State private var exportOwner: UUID?
+    private var canShare: Bool { exportOwner != nil && exportOwner == UUID(uuidString: auth.user?.id ?? "") }
     @Environment(\.presentationMode) var presentationMode
     
     @State private var showingShareSheet = false
@@ -768,14 +764,14 @@ struct DataExportView: View {
                     .font(.title2)
                     .fontWeight(.bold)
                 
-                Text("Download a copy of all your ChordCrack data including game statistics, achievements, and account information.")
+                Text("Export your account profile, game records, achievements, privacy preferences, avatar choice and friendship records. This does not include device-local Daily Riff progress or data previously sent to Firebase, provider logs or backups.")
                     .multilineTextAlignment(.center)
                     .foregroundColor(.secondary)
                 
                 if accountManager.isLoading {
                     ProgressView("Preparing your data...")
                         .padding()
-                } else if !exportedData.isEmpty {
+                } else if !exportedData.isEmpty && canShare {
                     VStack(spacing: 16) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 50))
@@ -785,6 +781,7 @@ struct DataExportView: View {
                             .font(.headline)
                         
                         Button("Share Data Export") {
+                            guard canShare else { return }
                             showingShareSheet = true
                         }
                         .buttonStyle(.borderedProminent)
@@ -808,8 +805,11 @@ struct DataExportView: View {
                 }
             )
         }
+        .onChange(of: auth.user?.id) { _, _ in
+            if !canShare { showingShareSheet = false; exportedData = ""; exportOwner = nil }
+        }
         .sheet(isPresented: $showingShareSheet) {
-            if !exportedData.isEmpty {
+            if !exportedData.isEmpty && canShare {
                 ShareSheet(activityItems: [exportedData])
             }
         }
@@ -823,10 +823,19 @@ struct DataExportView: View {
     }
     
     private func exportData() {
+        exportedData = ""
+        exportOwner = nil
         Task {
             do {
                 let data = try await accountManager.exportUserData()
+                guard let bytes = data.data(using: .utf8),
+                      let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      let account = root["account"] as? [String: Any],
+                      let ownerText = account["user_id"] as? String, let owner = UUID(uuidString: ownerText),
+                      owner == UUID(uuidString: auth.user?.id ?? "") else { throw AccountDeletionError.accountChanged }
                 await MainActor.run {
+                    guard owner == UUID(uuidString: auth.user?.id ?? "") else { return }
+                    exportOwner = owner
                     exportedData = data
                 }
             } catch {

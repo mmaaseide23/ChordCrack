@@ -103,8 +103,8 @@ final class ChordCrackUITests: XCTestCase {
 
     @MainActor func testEmptyProgressOffersDailySession() {
         let app = launchDemo(empty: true)
-        XCTAssertTrue(app.staticTexts["Start with your first Daily Challenge below!"].exists)
-        XCTAssertTrue(app.buttons["home.daily"].isHittable)
+        XCTAssertTrue(app.buttons["home.daily-riff"].isHittable)
+        reveal(app.buttons["home.daily"], in: app)
         attach("empty-home", app: app)
     }
     @MainActor func testDesignReviewScreens() {
@@ -163,6 +163,21 @@ final class ChordCrackUITests: XCTestCase {
         reveal(app.buttons["detail.play.Full Chord"], in: app)
         app.swipeUp(velocity: .slow)
         attach("review-large-text-reference-audio", app: app)
+    }
+
+    @MainActor func testPrivacyControlsAreScopedNotGlobalConsent() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--design-demo", "--privacy-preview"]
+        app.launch()
+        XCTAssertTrue(app.switches["Share Statistics with Friends"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.switches["Show on Public Leaderboard"].exists)
+        XCTAssertTrue(app.switches["Allow Friend Requests"].exists)
+        XCTAssertTrue(app.switches["Marketing Emails"].exists)
+        XCTAssertFalse(app.switches["Data Processing Consent"].exists)
+        let explanation = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "controlled separately in Settings under Analytics & Diagnostics")).firstMatch
+        XCTAssertTrue(explanation.exists)
+        attach("privacy-scoped-controls", app: app)
+        app.terminate()
     }
 
 }

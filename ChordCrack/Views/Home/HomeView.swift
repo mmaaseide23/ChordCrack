@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var showingStats = false
     @State private var showingFiveRoundPractice = false
     @State private var showingDailyRiff = false
+    @State private var showingListeningSet = false
+    @State private var showingPlayByEar = false
     private let analytics = FirebaseAnalyticsManager.shared
 
     var body: some View {
@@ -17,6 +19,7 @@ struct HomeView: View {
             VStack(spacing: 28) {
                 headerSection
                 dailyRiffCard
+                playByEarCard
                 quickStatsCard
                 otherModesSection
                 practiceModesSection
@@ -39,8 +42,21 @@ struct HomeView: View {
             FiveRoundPracticeView()
         }
         .fullScreenCover(isPresented: $showingDailyRiff) {
+            DailyFretboardRiffView()
+        }
+        .fullScreenCover(isPresented: $showingListeningSet) {
             DailyRiffView()
         }
+    }
+
+    private var playByEarCard: some View {
+        Button { showingPlayByEar = true } label: {
+            secondaryModeRow(title: "Play by ear", subtitle: "Get off tabs. Stay in the jam.",
+                symbol: "ear", color: ColorTheme.blues)
+                .background(ColorTheme.cardBackground, in: RoundedRectangle(cornerRadius: 18))
+        }.buttonStyle(StudioPressStyle()).padding(.horizontal, 24)
+            .accessibilityIdentifier("home.play-by-ear")
+            .fullScreenCover(isPresented: $showingPlayByEar) { PlayByEarHubView() }
     }
 
     private var dailyRiffCard: some View {
@@ -51,16 +67,16 @@ struct HomeView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Daily Riff").font(.largeTitle.bold())
-                        Text("Three puzzles. Same sounds for everyone.")
+                        Text("One mystery chord. Six chances to crack it.")
                             .font(.headline).fixedSize(horizontal: false, vertical: true)
                     }
                     if !dynamicTypeSize.isAccessibilitySize {
                         Spacer(minLength: 0)
-                        Image(systemName: "waveform").font(.system(size: 34, weight: .bold))
+                        Image(systemName: "guitars").font(.system(size: 34, weight: .bold))
                             .padding(.top, 8).accessibilityHidden(true)
                     }
                 }
-                Text("Feel it. Match it. Spot the switch.")
+                Text("Hear the chord. Unlock clue dots on the guitar fretboard.")
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 Label("Open today’s riff", systemImage: "arrow.up.right")
                     .font(.subheadline.weight(.bold)).padding(.top, 4)
@@ -69,7 +85,7 @@ struct HomeView: View {
             .padding(24).background(ColorTheme.primaryGreen, in: RoundedRectangle(cornerRadius: 24))
         }.buttonStyle(StudioPressStyle()).padding(.horizontal, 24)
             .accessibilityIdentifier("home.daily-riff")
-            .accessibilityHint("Three daily listening puzzles with a spoiler-free result to share")
+            .accessibilityHint("Six guesses with progressive guitar fretboard clues and a spoiler-free result to share")
     }
 
     private var headerSection: some View {
@@ -108,6 +124,10 @@ struct HomeView: View {
                 dailyChallengeCard
                 Divider().padding(.horizontal, 18)
                 fiveRoundPracticeCard
+                Divider().padding(.horizontal, 18)
+                Button { showingListeningSet = true } label: {
+                    secondaryModeRow(title: "Daily listening set", subtitle: "Five listening puzzles · Practice your ear", symbol: "waveform", color: ColorTheme.primaryGreen)
+                }.buttonStyle(StudioPressStyle()).accessibilityIdentifier("home.daily-listening")
             }
             .background(ColorTheme.cardBackground, in: RoundedRectangle(cornerRadius: 18))
         }.padding(.horizontal, 24)

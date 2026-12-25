@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>SUPPORT_EMAIL</key>
-	<string>chordcrackhelp@gmail.com</string>
+	<string>support@chordcrack.com</string>
 	<key>TERMS_OF_SERVICE_URL</key>
-	<string>https://mmaaseide23.github.io/ChordCrack-Legal/terms.html</string>
+	<string>https://chordcrack.com/terms.html</string>
 	<key>PRIVACY_POLICY_URL</key>
-	<string>https://mmaaseide23.github.io/ChordCrack-Legal/privacy.html</string>
+	<string>https://chordcrack.com/privacy.html</string>
 	<key>SUPABASE_ANON_KEY</key>
 	<string>YOUR_SUPABASE_ANON_KEY_HERE</string>
 	<key>SUPABASE_URL</key>

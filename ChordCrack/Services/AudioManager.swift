@@ -15,6 +15,7 @@ final class AudioManager: NSObject, ObservableObject {
     private var audioPlayers: [AVAudioPlayer] = []
     private var playbackTask: Task<Void, Never>?
     private var activeChordKey: String?
+    private var playbackStage = "load"
     private let loadAudio: (String) async throws -> Data
 
     override convenience init() {
@@ -84,6 +85,7 @@ final class AudioManager: NSObject, ObservableObject {
         isLoading = true
         errorMessage = nil
         activeChordKey = chordKey
+        playbackStage = "load"
         playbackTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -94,22 +96,31 @@ final class AudioManager: NSObject, ObservableObject {
                 for (groupIndex, files) in groups.enumerated() {
                     var offset = Double(groupIndex) * chordSpacing
                     for file in files {
+                        playbackStage = "load"
                         let data = try await loadAudio(file)
                         try Task.checkCancellation()
                         guard session == currentSessionId else { return }
+                        playbackStage = "decode"
                         let player = try AVAudioPlayer(data: data)
                         player.delegate = self
                         player.volume = individual ? 1 : 0.8
-                        guard player.prepareToPlay() else { throw PlaybackError.unavailable }
                         scheduled.append((player, offset))
                         offset += individual ? player.duration + 0.12 : stringSpacing
                     }
                 }
+                playbackStage = "session"
                 try activateSession()
                 try Task.checkCancellation()
                 guard session == currentSessionId, let first = scheduled.first else { return }
+                // Prepare against the final active route, not a session configuration
+                // that activation may replace on a physical device.
+                playbackStage = "prepare"
+                for item in scheduled {
+                    guard item.player.prepareToPlay() else { throw PlaybackError.unavailable }
+                }
                 audioPlayers = scheduled.map(\.player)
                 let start = first.player.deviceCurrentTime + 0.05
+                playbackStage = "start"
                 for item in scheduled {
                     guard item.player.play(atTime: start + item.offset) else { throw PlaybackError.unavailable }
                 }
@@ -117,6 +128,7 @@ final class AudioManager: NSObject, ObservableObject {
                 if let chordKey { playedChords.insert(chordKey) }
                 isLoading = false
                 isPlaying = true
+                playbackStage = "playback"
                 onStart()
                 NotificationCenter.default.post(name: NSNotification.Name("AudioStarted"), object: nil)
                 let duration = scheduled.map { $0.offset + $0.player.duration }.max() ?? 0
@@ -136,7 +148,7 @@ final class AudioManager: NSObject, ObservableObject {
     private func activateSession() throws {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default, options: [.allowBluetoothA2DP, .duckOthers])
+        try session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try session.setActive(true)
         #endif
     }
@@ -149,7 +161,7 @@ final class AudioManager: NSObject, ObservableObject {
         isPlaying = false
         errorMessage = (error as? URLError)?.code == .notConnectedToInternet
             ? "You're offline. Connect to load this chord, then try again."
-            : "Couldn't play the full chord. Your listen is still available — try again."
+            : "Couldn't play the full chord. Your listen is still available — try again. Audio code: \(playbackStage)/\((error as NSError).code)."
     }
 
     private static func audioData(named file: String) async throws -> Data {

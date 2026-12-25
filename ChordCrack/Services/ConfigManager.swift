@@ -36,14 +36,14 @@ class ConfigManager {
     }
 
     var privacyPolicyURL: String {
-        return config?["PRIVACY_POLICY_URL"] as? String ?? "https://chordcrack.app/privacy"
+        return config?["PRIVACY_POLICY_URL"] as? String ?? "https://chordcrack.com/privacy.html"
     }
 
     var termsOfServiceURL: String {
-        return config?["TERMS_OF_SERVICE_URL"] as? String ?? "https://chordcrack.app/terms"
+        return config?["TERMS_OF_SERVICE_URL"] as? String ?? "https://chordcrack.com/terms.html"
     }
 
     var supportEmail: String {
-        return config?["SUPPORT_EMAIL"] as? String ?? "support@chordcrack.app"
+        return config?["SUPPORT_EMAIL"] as? String ?? "support@chordcrack.com"
     }
 }
